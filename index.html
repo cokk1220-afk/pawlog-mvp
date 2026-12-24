@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PawLog — 마포구 실시간 산책·돌봄 샘플</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <meta name="theme-color" content="#0f766e" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --ink: #0f172a;
+      --muted: #64748b;
+      --brand: #0f766e;
+      --brand-ink: #ffffff;
+      --line: #e2e8f0;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+    }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 20px; display: grid; gap: 16px; }
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
+      background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px 20px;
+    }
+    .badge { font-size: 12px; font-weight: 700; color: var(--brand); background: #ccfbf1; padding: 4px 10px; border-radius: 999px; }
+    .tabs { display: flex; gap: 8px; }
+    button {
+      border: 1px solid var(--line); background: var(--card); color: var(--ink);
+      padding: 10px 14px; border-radius: 10px; font-weight: 600; cursor: pointer;
+    }
+    button.primary { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
+    .grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 16px; }
+    @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px;
+      display: grid; gap: 12px;
+    }
+    #map { height: 320px; border-radius: 12px; border: 1px solid var(--line); }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .stat { background: #f8fafc; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; flex: 1; min-width: 110px; }
+    .stat small { display: block; color: var(--muted); font-size: 12px; }
+    .stat strong { font-size: 16px; }
+    input, select {
+      width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 14px;
+    }
+    canvas { width: 100%; max-width: 300px; border-radius: 14px; border: 1px solid var(--line); justify-self: center; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <span class="badge">마포구 MVP · 방문/산책 중개</span>
+        <h1 style="margin:6px 0 2px;font-size:20px;">PawLog 실시간 산책 & 스토리 일지</h1>
+        <div class="mono">연남 · 합정 · 망원 | 수수료 20% (초기 프로모션 별도) | 위탁돌봄 제외</div>
+      </div>
+      <div class="tabs">
+        <button id="tabGuardian" class="primary">보호자 화면</button>
+        <button id="tabSitter">시터 콘솔</button>
+      </div>
+    </header>
+
+    <div class="grid">
+      <section class="card">
+        <div class="row" style="justify-content:space-between;">
+          <strong>실시간 GPS 트래킹 (연남·경의선숲길 샘플)</strong>
+          <span class="mono" id="statusPill">상태: IN_PROGRESS</span>
+        </div>
+        <div id="map"></div>
+        <div class="row">
+          <div class="stat"><small>이동 거리</small><strong id="distVal">1.42 km</strong></div>
+          <div class="stat"><small>배변 / 배뇨</small><strong id="bioVal">1회 / 2회</strong></div>
+          <div class="stat"><small>정산 예정(80%)</small><strong id="payoutVal">14,400원</strong></div>
+        </div>
+        <div class="row">
+          <button id="btnSimPoint">+ GPS 포인트 추가</button>
+          <button id="btnComplete" class="primary">산책 완료 & 스토리 카드 생성</button>
+        </div>
+      </section>
+
+      <section class="card" id="panelGuardian">
+        <strong>첫 산책 예약 / 패스 전환</strong>
+        <label class="mono">요금제 선택</label>
+        <select id="planSelect">
+          <option value="9900" data-label="첫 30분 체험">첫 30분 체험 — 9,900원</option>
+          <option value="20000" data-label="기본 30분 산책">기본 30분 산책 — 20,000원</option>
+          <option value="162000" data-label="주 3회 정기 패스(월 12회)">주 3회 정기 패스 — 162,000원</option>
+        </select>
+        <label class="mono">반려견 이름 & 메모</label>
+        <input id="dogName" value="보리 (말티푸, 4kg)" />
+        <input id="noteInput" value="경의선숲길 완주, 물 급여 완료" />
+        <button id="btnDownloadCard">1080×1920 스토리 카드 PNG 저장</button>
+        <canvas id="storyCanvas" width="1080" height="1920"></canvas>
+      </section>
+
+      <section class="card" id="panelSitter" style="display:none;">
+        <strong>시터 현장 체크리스트</strong>
+        <div class="mono">예약 ID: 44444444-4444-4444-8444-444444444402</div>
+        <label><input type="checkbox" checked /> 하네스·목줄 이중 체결 확인</label>
+        <label><input type="checkbox" checked /> 급수 및 컨디션 사진 촬영</label>
+        <label><input type="checkbox" checked /> 공동현관 출입정보 파기 확인</label>
+        <div class="stat">
+          <small>Edge Function 연동 예시</small>
+          <code class="mono">POST /functions/v1/complete-walk</code>
+        </div>
+        <button id="btnSitterDone" class="primary">완료 Payload 복사</button>
+        <div class="mono" id="payloadPreview"></div>
+      </section>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const points = [
+      [37.5612, 126.9255],
+      [37.5628, 126.9241],
+      [37.5642, 126.9222]
+    ];
+    let distanceM = 1420;
+    let status = "IN_PROGRESS";
+
+    const map = L.map("map").setView(points[points.length - 1], 16);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap"
+    }).addTo(map);
+    const polyline = L.polyline(points, { color: "#0f766e", weight: 5 }).addTo(map);
+
+    const canvas = document.getElementById("storyCanvas");
+    const ctx = canvas.getContext("2d");
+
+    function renderStoryCard() {
+      const dog = document.getElementById("dogName").value;
+      const note = document.getElementById("noteInput").value;
+      const plan = document.getElementById("planSelect").selectedOptions[0].dataset.label;
+
+      ctx.fillStyle = "#0f766e";
+      ctx.fillRect(0, 0, 1080, 1920);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(64, 120, 952, 1680);
+
+      ctx.fillStyle = "#0f766e";
+      ctx.font = "700 44px sans-serif";
+      ctx.fillText("PAWLOG WALK REPORT", 120, 240);
+
+      ctx.fillStyle = "#0f172a";
+      ctx.font = "700 72px sans-serif";
+      ctx.fillText(dog, 120, 360);
+
+      ctx.fillStyle = "#475569";
+      ctx.font = "500 38px sans-serif";
+      ctx.fillText(`마포구 연남·합정·망원 · ${plan}`, 120, 440);
+      ctx.fillText(`거리: ${(distanceM / 1000).toFixed(2)} km · 배변 1 / 배뇨 2`, 120, 560);
+      ctx.fillText(`메모: ${note.slice(0, 26)}`, 120, 640);
+
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.lineWidth = 4;
+      ctx.strokeRect(120, 760, 840, 740);
+      ctx.fillStyle = "#0f766e";
+      ctx.font = "600 40px sans-serif";
+      ctx.fillText(`GPS 포인트 ${points.length}개 기록 완료`, 170, 1140);
+
+      ctx.fillStyle = "#64748b";
+      ctx.font = "500 34px sans-serif";
+      ctx.fillText("방문·산책 중개 기록 · pawlog.kr", 120, 1690);
+    }
+
+    function updateStats() {
+      document.getElementById("distVal").textContent = `${(distanceM / 1000).toFixed(2)} km`;
+      document.getElementById("statusPill").textContent = `상태: ${status}`;
+      const price = Number(document.getElementById("planSelect").value);
+      document.getElementById("payoutVal").textContent = `${Math.round(price * 0.8).toLocaleString()}원`;
+      renderStoryCard();
+    }
+
+    document.getElementById("btnSimPoint").onclick = () => {
+      const last = points[points.length - 1];
+      const next = [last[0] + 0.0009, last[1] - 0.0014];
+      points.push(next);
+      distanceM += 240;
+      polyline.setLatLngs(points);
+      map.panTo(next);
+      updateStats();
+    };
+
+    document.getElementById("btnComplete").onclick = () => {
+      status = "COMPLETED";
+      updateStats();
+    };
+
+    document.getElementById("planSelect").onchange = updateStats;
+    document.getElementById("dogName").oninput = renderStoryCard;
+    document.getElementById("noteInput").oninput = renderStoryCard;
+
+    document.getElementById("btnDownloadCard").onclick = () => {
+      renderStoryCard();
+      const a = document.createElement("a");
+      a.download = "pawlog-story-card.png";
+      a.href = canvas.toDataURL("image/png");
+      a.click();
+    };
+
+    const tabGuardian = document.getElementById("tabGuardian");
+    const tabSitter = document.getElementById("tabSitter");
+    tabGuardian.onclick = () => {
+      tabGuardian.classList.add("primary"); tabSitter.classList.remove("primary");
+      document.getElementById("panelGuardian").style.display = "grid";
+      document.getElementById("panelSitter").style.display = "none";
+    };
+    tabSitter.onclick = () => {
+      tabSitter.classList.add("primary"); tabGuardian.classList.remove("primary");
+      document.getElementById("panelSitter").style.display = "grid";
+      document.getElementById("panelGuardian").style.display = "none";
+    };
+
+    const samplePayload = JSON.stringify({
+      bookingId: "44444444-4444-4444-8444-444444444402",
+      totalDistanceM: distanceM,
+      poopCount: 1,
+      peeCount: 2,
+      waterGiven: true,
+      summaryNote: "경의선숲길 완주"
+    });
+    document.getElementById("payloadPreview").textContent = samplePayload;
+    document.getElementById("btnSitterDone").onclick = () => navigator.clipboard?.writeText(samplePayload);
+
+    updateStats();
+  </script>
+</body>
+</html>
